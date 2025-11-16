@@ -1,156 +1,284 @@
 ﻿' =============================================
 ' CAPA DE PRESENTACIÓN
 ' Archivo: InterfazForm.vb
-' Formulario Principal del Sistema
+' Formulario Principal del Sistema de Gestión Médica
 ' =============================================
 
 Imports CapaEntidades.Entidades
 Imports CapaNegocio.Negocio
-Imports System.Windows.Forms
+' Imports System.Windows.Forms
+Imports System.Linq
 
 Public Class InterfazForm
+
+#Region "Declaración de Variables y Objetos"
+
+    ' =============================================
+    ' OBJETOS DE LÓGICA DE NEGOCIO
+    ' =============================================
+    ' Estos objetos encapsulan la lógica de negocio y acceso a datos
+    ' Permiten mantener la separación entre capas de la aplicación
     Private pacienteNegocio As New PacienteNegocio()
     Private consultaNegocio As New ConsultaNegocio()
     Private estadisticasNegocio As New EstadisticasNegocio()
-    Private pacienteSeleccionado As Paciente = Nothing
-    Private pacienteConsulta As Paciente = Nothing
-    Private cboGeneroEditar As ComboBox
-    Private cboTipoSangreEditar As ComboBox
 
-    ' Dataset temporal para consultas del día (solo en memoria)
+    ' =============================================
+    ' VARIABLES DE ESTADO DEL FORMULARIO
+    ' =============================================
+
+    ' Almacena el paciente seleccionado en la lista de pacientes (TabPage1)
+    Private pacienteSeleccionado As Paciente = Nothing
+
+    ' Almacena el paciente encontrado para registrar una nueva consulta (TabPage3)
+    Private pacienteConsulta As Paciente = Nothing
+
+    ' =============================================
+    ' COLECCIÓN EN MEMORIA
+    ' =============================================
+    ' Lista temporal que almacena las consultas realizadas el día actual
+    ' Se mantiene en memoria durante la sesión para visualización rápida
     Private consultasDelDia As New List(Of ConsultaDelDia)()
 
+#End Region
+
+#Region "Clase Interna ConsultaDelDia"
+
     ''' <summary>
-    ''' Clase para representar las consultas del día
+    ''' Clase interna para representar las consultas del día actual
+    ''' Utilizada para mostrar un resumen de las consultas en el DataGridView usando DataSet 
     ''' </summary>
     Private Class ConsultaDelDia
+        ' Hora en formato "HH:mm" (ejemplo: "14:30")
         Public Property Hora As String
+
+        ' Nombre completo del paciente
         Public Property Paciente As String
+
+        ' Número de cédula del paciente
         Public Property Cedula As String
+
+        ' Edad en formato texto (ejemplo: "35 años")
         Public Property Edad As String
+
+        ' Diagnóstico registrado en la consulta
         Public Property Diagnostico As String
+
+        ' Tratamiento prescrito en la consulta
         Public Property Tratamiento As String
     End Class
 
+#End Region
+
+#Region "Evento Load del Formulario"
+
     ''' <summary>
-    ''' Evento Load del formulario
+    ''' Evento que se ejecuta al cargar el formulario principal
+    ''' Inicializa todos los controles y carga los datos iniciales
     ''' </summary>
     Private Sub InterfazForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
         Try
+            ' Paso 1: Configurar todos los controles del formulario
             InicializarControles()
+
+            ' Paso 2: Cargar lista de pacientes desde la base de datos
             CargarPacientes()
+
+            ' Paso 3: Cargar estadísticas (contadores de pacientes)
             CargarEstadisticas()
+
+            ' Paso 4: Inicializar la vista de consultas del día (vacía al inicio)
             CargarConsultasDelDia()
+
         Catch ex As Exception
-            MessageBox.Show($"Error al cargar el formulario: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ' Mostrar mensaje de error si falla la inicialización
+            MessageBox.Show($"Error al cargar el formulario: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
+#End Region
+
+#Region "Inicialización de Controles"
+
     ''' <summary>
-    ''' Inicializa los controles del formulario
+    ''' Inicializa y configura todos los controles del formulario
+    ''' Establece propiedades, llena ComboBox y configura DataGridView
     ''' </summary>
     Private Sub InicializarControles()
-        If cboGeneroEditar Is Nothing Then
-            cboGeneroEditar = New ComboBox()
-        End If
-        If cboTipoSangreEditar Is Nothing Then
-            cboTipoSangreEditar = New ComboBox()
-        End If
-
-        ' Configurar ComboBox de Género
+        ' =============================================
+        ' CONFIGURACIÓN DE COMBOBOX - GÉNERO (TAB REGISTRO)
+        ' =============================================
         cboGenero.Items.Clear()
         cboGenero.Items.AddRange(New String() {"Masculino", "Femenino", "Otro"})
 
-        cboGeneroEditar.Items.Clear()
-        cboGeneroEditar.Items.AddRange(New String() {"Masculino", "Femenino", "Otro"})
-
-        ' Configurar ComboBox de Tipo de Sangre
+        ' =============================================
+        ' CONFIGURACIÓN DE COMBOBOX - TIPO DE SANGRE (TAB REGISTRO)
+        ' =============================================
         Dim tiposSangre As String() = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
         cboTipoSangre.Items.Clear()
         cboTipoSangre.Items.AddRange(tiposSangre)
 
-        cboTipoSangreEditar.Items.Clear()
-        cboTipoSangreEditar.Items.AddRange(tiposSangre)
-
-        ' Configurar DataGridView de Pacientes
+        ' =============================================
+        ' CONFIGURACIÓN DE DATAGRIDVIEW
+        ' =============================================
+        ' Configurar grilla de pacientes (TabPage1)
         ConfigurarDataGridViewPacientes()
 
-        ' Configurar DataGridView de Consultas del Día (antes era historial)
+        ' Configurar grilla de historial/consultas del día (TabPage1 - panel derecho)
         ConfigurarDataGridViewConsultasDelDia()
 
-        ' Configurar DateTimePickers
+        ' =============================================
+        ' CONFIGURACIÓN DE DATETIMEPICKER
+        ' =============================================
+        ' La fecha de nacimiento no puede ser mayor a hoy
         dtpFechaNacimiento.MaxDate = DateTime.Today
-        dtpFechaConsulta.Value = DateTime.Now
-        dtpProximaCita.MinDate = DateTime.Today
-        dtpProximaCita.Enabled = False
 
-        ' Configurar CheckBox
+        ' La fecha de consulta inicia con la fecha/hora actual
+        dtpFechaConsulta.Value = DateTime.Now
+
+        ' La próxima cita no puede ser anterior a hoy
+        dtpProximaCita.MinDate = DateTime.Today
+        dtpProximaCita.Enabled = False ' Deshabilitado hasta activar checkbox
+
+        ' =============================================
+        ' CONFIGURACIÓN DE CHECKBOX PRÓXIMA CITA
+        ' =============================================
+        ' Asociar evento para habilitar/deshabilitar el DateTimePicker
         AddHandler chkProximaCita.CheckedChanged, AddressOf chkProximaCita_CheckedChanged
     End Sub
 
     ''' <summary>
-    ''' Configura el DataGridView de Pacientes
+    ''' Configura las columnas y propiedades del DataGridView de Pacientes
+    ''' Este control muestra la lista completa de pacientes registrados
     ''' </summary>
     Private Sub ConfigurarDataGridViewPacientes()
+        ' Desactivar generación automática de columnas
         dgvPacientes.AutoGenerateColumns = False
+
+        ' Configurar modo de selección (fila completa)
         dgvPacientes.SelectionMode = DataGridViewSelectionMode.FullRowSelect
-        dgvPacientes.MultiSelect = False
-        dgvPacientes.ReadOnly = True
+        dgvPacientes.MultiSelect = False ' Solo una fila a la vez
+
+        ' Configurar permisos de edición
+        dgvPacientes.ReadOnly = True ' Solo lectura
         dgvPacientes.AllowUserToAddRows = False
         dgvPacientes.AllowUserToDeleteRows = False
 
+        ' =============================================
+        ' DEFINICIÓN DE COLUMNAS
+        ' =============================================
         dgvPacientes.Columns.Clear()
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "PacienteID", .HeaderText = "ID", .DataPropertyName = "PacienteID", .Visible = False})
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "Cedula", .HeaderText = "Cédula", .DataPropertyName = "Cedula", .Width = 100})
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "NombreCompleto", .HeaderText = "Nombre Completo", .DataPropertyName = "NombreCompleto", .Width = 200})
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "Edad", .HeaderText = "Edad", .DataPropertyName = "Edad", .Width = 60})
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "Genero", .HeaderText = "Género", .DataPropertyName = "Genero", .Width = 80})
-        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {.Name = "Telefono", .HeaderText = "Teléfono", .DataPropertyName = "Telefono", .Width = 100})
 
-        ' Evento de selección
+        ' Columna PacienteID (oculta) - identificador único
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "PacienteID",
+            .HeaderText = "ID",
+            .DataPropertyName = "PacienteID",
+            .Visible = False
+        })
+
+        ' Columna Cédula (visible)
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "Cedula",
+            .HeaderText = "Cédula",
+            .DataPropertyName = "Cedula",
+            .Width = 100
+        })
+
+        ' Columna Nombre Completo (visible)
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "NombreCompleto",
+            .HeaderText = "Nombre Completo",
+            .DataPropertyName = "NombreCompleto",
+            .Width = 200
+        })
+
+        ' Columna Edad (visible)
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "Edad",
+            .HeaderText = "Edad",
+            .DataPropertyName = "Edad",
+            .Width = 60
+        })
+
+        ' Columna Género (visible)
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "Genero",
+            .HeaderText = "Género",
+            .DataPropertyName = "Genero",
+            .Width = 80
+        })
+
+        ' Columna Teléfono (visible)
+        dgvPacientes.Columns.Add(New DataGridViewTextBoxColumn With {
+            .Name = "Telefono",
+            .HeaderText = "Teléfono",
+            .DataPropertyName = "Telefono",
+            .Width = 100
+        })
+
+        ' =============================================
+        ' ASOCIAR EVENTO DE SELECCIÓN
+        ' =============================================
+        ' Cuando el usuario selecciona una fila, se ejecuta dgvPacientes_SelectionChanged
         AddHandler dgvPacientes.SelectionChanged, AddressOf dgvPacientes_SelectionChanged
     End Sub
 
     ''' <summary>
-    ''' Configura el DataGridView para mostrar las Consultas del Día o Historial del Paciente
+    ''' Configura el DataGridView que muestra consultas del día o historial del paciente
+    ''' Este control es dual: muestra consultas del día O historial según contexto
     ''' </summary>
     Private Sub ConfigurarDataGridViewConsultasDelDia()
-        ' Mantener el título dinámico
+        ' Título inicial del contenedor
         GroupBox3.Text = "📅 Consultas de Hoy"
 
+        ' Configuración general
         dgvHistorial.AutoGenerateColumns = False
         dgvHistorial.SelectionMode = DataGridViewSelectionMode.FullRowSelect
         dgvHistorial.MultiSelect = False
         dgvHistorial.ReadOnly = True
         dgvHistorial.AllowUserToAddRows = False
         dgvHistorial.AllowUserToDeleteRows = False
-        dgvHistorial.RowHeadersVisible = False
+        dgvHistorial.RowHeadersVisible = False ' Ocultar columna de encabezados de fila
 
+        ' =============================================
+        ' DEFINICIÓN DE COLUMNAS
+        ' =============================================
         dgvHistorial.Columns.Clear()
+
+        ' Columna Hora
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
             .Name = "Hora",
             .HeaderText = "Hora",
             .DataPropertyName = "Hora",
             .Width = 70
         })
+
+        ' Columna Paciente
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
             .Name = "Paciente",
             .HeaderText = "Paciente",
             .DataPropertyName = "Paciente",
             .Width = 180
         })
+
+        ' Columna Cédula
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
             .Name = "Cedula",
             .HeaderText = "Cédula",
             .DataPropertyName = "Cedula",
             .Width = 90
         })
+
+        ' Columna Edad
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
             .Name = "Edad",
             .HeaderText = "Edad",
             .DataPropertyName = "Edad",
             .Width = 50
         })
+
+        ' Columna Diagnóstico (se expande para llenar espacio restante)
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
             .Name = "Diagnostico",
             .HeaderText = "Diagnóstico",
@@ -158,132 +286,201 @@ Public Class InterfazForm
             .Width = 200,
             .AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
         })
+
+        ' Columna Tratamiento (se expande para llenar espacio restante)
         dgvHistorial.Columns.Add(New DataGridViewTextBoxColumn With {
-          .Name = "Tratamiento",
-          .HeaderText = "Tratamiento",
-          .DataPropertyName = "Tratamiento",
-          .Width = 200,
-          .AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
-      })
+            .Name = "Tratamiento",
+            .HeaderText = "Tratamiento",
+            .DataPropertyName = "Tratamiento",
+            .Width = 200,
+            .AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+        })
     End Sub
 
-    ' =============================================
-    ' TAB 1: LISTA DE PACIENTES
-    ' =============================================
+#End Region
+
+#Region "TAB 1: Lista de Pacientes - Carga y Búsqueda"
 
     ''' <summary>
-    ''' Carga todos los pacientes en el DataGridView
+    ''' Carga todos los pacientes registrados en el DataGridView
+    ''' Se ejecuta al inicio y cada vez que se modifica/elimina un paciente
     ''' </summary>
     Private Sub CargarPacientes()
         Try
+            ' Obtener lista de pacientes desde la capa de negocio
             Dim pacientes = pacienteNegocio.ObtenerTodosPacientes()
+
+            ' Limpiar origen de datos actual
             dgvPacientes.DataSource = Nothing
+
+            ' Asignar nueva lista de pacientes
             dgvPacientes.DataSource = pacientes
+
         Catch ex As Exception
-            MessageBox.Show($"Error al cargar pacientes: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al cargar pacientes: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Evento de cambio de texto en el campo de búsqueda
+    ''' Evento que se ejecuta cada vez que el usuario escribe en el campo de búsqueda
+    ''' Filtra pacientes por cédula o nombre en tiempo real
     ''' </summary>
     Private Sub txtBuscar_TextChanged(sender As Object, e As EventArgs) Handles txtBuscar.TextChanged
         Try
+            ' Obtener texto de búsqueda sin espacios en blanco
             Dim busqueda As String = txtBuscar.Text.Trim()
+
             If String.IsNullOrWhiteSpace(busqueda) Then
+                ' Si el campo está vacío, mostrar todos los pacientes
                 CargarPacientes()
             Else
+                ' Si hay texto, buscar pacientes que coincidan
                 Dim pacientes = pacienteNegocio.BuscarPacientes(busqueda)
                 dgvPacientes.DataSource = Nothing
                 dgvPacientes.DataSource = pacientes
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error en la búsqueda: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error en la búsqueda: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Evento de cambio de selección en el DataGridView de pacientes
+    ''' Evento que se ejecuta cuando el usuario selecciona una fila del DataGridView
+    ''' Muestra los detalles del paciente y carga su historial médico
     ''' </summary>
     Private Sub dgvPacientes_SelectionChanged(sender As Object, e As EventArgs)
         Try
+            ' Verificar si hay una fila seleccionada
             If dgvPacientes.SelectedRows.Count > 0 Then
+                ' Obtener el objeto Paciente de la fila seleccionada
                 pacienteSeleccionado = TryCast(dgvPacientes.SelectedRows(0).DataBoundItem, Paciente)
+
                 If pacienteSeleccionado IsNot Nothing Then
+                    ' Mostrar detalles del paciente en el panel derecho
                     MostrarDetallesPaciente(pacienteSeleccionado)
-                    ' Cargar historial del paciente seleccionado
+
+                    ' Cargar historial médico del paciente
                     CargarHistorialPaciente(pacienteSeleccionado.PacienteID)
                 End If
             Else
                 ' Si no hay selección, mostrar consultas del día
                 CargarConsultasDelDia()
             End If
+
         Catch ex As Exception
-            ' Mostrar error solo si es relevante (no mostrar en caso de limpieza de selección)
-            If ex.Message.Contains("PacienteID") = False Then
-                MessageBox.Show($"Error al seleccionar paciente: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ' Solo mostrar error si no es por limpieza de selección
+            If Not ex.Message.Contains("PacienteID") Then
+                MessageBox.Show($"Error al seleccionar paciente: {ex.Message}",
+                              "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
             End If
         End Try
     End Sub
 
+#End Region
+
+#Region "TAB 1: Lista de Pacientes - Detalles y Historial"
+
     ''' <summary>
-    ''' Muestra los detalles del paciente seleccionado
+    ''' Muestra los detalles del paciente seleccionado en las etiquetas del panel
     ''' </summary>
+    ''' <param name="paciente">Objeto Paciente con la información a mostrar</param>
     Private Sub MostrarDetallesPaciente(paciente As Paciente)
+        ' Información básica
         lblNombrePaciente.Text = paciente.NombreCompleto
         lblEdadPaciente.Text = $"{paciente.Edad} años"
         lblCedulaPaciente.Text = $"Cédula: {paciente.Cedula}"
         lblGeneroPaciente.Text = $"Género: {paciente.Genero}"
+
+        ' Información de contacto (con valores por defecto si están vacíos)
         lblTelefonoPaciente.Text = $"Teléfono: {If(String.IsNullOrEmpty(paciente.Telefono), "No registrado", paciente.Telefono)}"
         lblEmailPaciente.Text = $"Email: {If(String.IsNullOrEmpty(paciente.Email), "No registrado", paciente.Email)}"
         lblDireccionPaciente.Text = $"Dirección: {If(String.IsNullOrEmpty(paciente.Direccion), "No registrada", paciente.Direccion)}"
+
+        ' Información médica
         lblTipoSangrePaciente.Text = $"Tipo de Sangre: {If(String.IsNullOrEmpty(paciente.TipoSangre), "No registrado", paciente.TipoSangre)}"
         lblAlergiasPaciente.Text = $"Alergias: {If(String.IsNullOrEmpty(paciente.Alergias), "Ninguna", paciente.Alergias)}"
+
+        Try
+            Dim imcData = consultaNegocio.ObtenerIMCReciente(paciente.PacienteID)
+
+            If imcData.TieneIMC Then
+                ' Formatear el texto con IMC y clasificación
+                lblIMCPaciente.Text = $"IMC: {imcData.IMC:F1} - {imcData.Clasificacion} (última medición: {imcData.FechaConsulta:dd/MM/yyyy})"
+
+                ' Cambiar color según clasificación
+                Select Case imcData.Clasificacion
+                    Case "Peso normal"
+                        lblIMCPaciente.ForeColor = Color.Green
+                    Case "Bajo peso 💀"
+                        lblIMCPaciente.ForeColor = Color.Blue
+                    Case "Sobrepeso 🤦‍"
+                        lblIMCPaciente.ForeColor = Color.Orange
+                    Case "Obesidad I  🐷", "Obesidad II  🐷", "Obesidad III  🐷"
+                        lblIMCPaciente.ForeColor = Color.Red
+                    Case Else
+                        lblIMCPaciente.ForeColor = Color.Black
+                End Select
+
+                lblIMCPaciente.Visible = True
+            Else
+                ' Si no tiene mediciones, mostrar mensaje
+                lblIMCPaciente.Text = "IMC: Sin mediciones registradas"
+                lblIMCPaciente.ForeColor = Color.Gray
+                lblIMCPaciente.Visible = True
+            End If
+
+        Catch ex As Exception
+            ' En caso de error, ocultar el label
+            lblIMCPaciente.Text = "IMC: Error al obtener datos"
+            lblIMCPaciente.ForeColor = Color.Red
+            lblIMCPaciente.Visible = True
+        End Try
+
     End Sub
 
     ''' <summary>
-    ''' Carga el historial médico de un paciente dado por su ID y lo muestra en el DataGridView.
-    ''' Este método:
-    '''  - Actualiza el título del GroupBox según el paciente seleccionado.
-    '''  - Recupera el historial desde la capa de negocio.
-    '''  - Recorre cada registro del historial, intenta obtener la fecha y diagnóstico (por tipo o reflexión).
-    '''  - (Actualmente la construcción de la lista formateada está comentada porque se usa DataSet para llenar el DataGridView).
-    '''  - Convierte la lista formateada a DataSet y enlaza al DataGridView.
-    '''  - Actualiza el título con el número de consultas encontradas.
+    ''' Carga el historial médico completo de un paciente
+    ''' Obtiene todas las consultas registradas y las muestra en el DataGridView
     ''' </summary>
+    ''' <param name="pacienteID">ID del paciente cuyo historial se desea cargar</param>
     Private Sub CargarHistorialPaciente(pacienteID As Integer)
         Try
-            ' Si hay un paciente seleccionado, actualizar el título del GroupBox con su nombre.
+            ' Actualizar título del GroupBox con el nombre del paciente
             If pacienteSeleccionado IsNot Nothing Then
                 GroupBox3.Text = $"📋 Historial Médico - {pacienteSeleccionado.NombreCompleto}"
             End If
 
-            ' Obtener historial de la base de datos a través de la capa de negocio.
+            ' Obtener historial desde la base de datos
             Dim historial = consultaNegocio.ObtenerHistorialPaciente(pacienteID)
 
-            ' Crear una lista temporal donde se almacenarán las consultas formateadas para mostrar.
+            ' Lista para almacenar consultas formateadas
             Dim historialFormateado As New List(Of ConsultaDelDia)
 
-            ' Si la consulta a la BD devolvió resultados, recorrerlos para formatearlos.
+            ' Procesar cada consulta del historial
             If historial IsNot Nothing Then
                 For Each consulta In historial
                     Try
-                        ' Valor por defecto si no se puede determinar la fecha.
+                        ' =============================================
+                        ' EXTRAER FECHA DE LA CONSULTA
+                        ' =============================================
                         Dim fechaTexto As String = "Sin fecha"
 
-                        ' Intentar obtener la fecha de la consulta comprobando primero si el tipo es ConsultaMedica.
-                        If TypeOf consulta Is ConsultaMedica Then ' then significa que es de ese tipo de clase que hereda
+                        ' Opción 1: Verificar si es del tipo ConsultaMedica
+                        If TypeOf consulta Is ConsultaMedica Then
                             Dim consultaMed As ConsultaMedica = DirectCast(consulta, ConsultaMedica)
-                            ' Si la fecha no es Nothing, formatearla como "dd/MM/yy HH:mm".
                             If consultaMed.FechaConsulta <> Nothing Then
                                 fechaTexto = consultaMed.FechaConsulta.ToString("dd/MM/yy HH:mm")
                             End If
+
+                            ' Opción 2: Intentar obtener propiedad por reflexión
                         ElseIf consulta.GetType().GetProperty("FechaConsulta") IsNot Nothing Then
-                            ' Si no es ConsultaMedica, intentar obtener la propiedad FechaConsulta vía reflexión.
                             Dim fechaProp = consulta.GetType().GetProperty("FechaConsulta")
                             Dim fechaValor = fechaProp.GetValue(consulta)
+
                             If fechaValor IsNot Nothing Then
-                                ' Comprobar tipos comunes DateTime/Date y formatear.
                                 If TypeOf fechaValor Is DateTime Then
                                     fechaTexto = DirectCast(fechaValor, DateTime).ToString("dd/MM/yy HH:mm")
                                 ElseIf TypeOf fechaValor Is Date Then
@@ -292,15 +489,17 @@ Public Class InterfazForm
                             End If
                         End If
 
-                        ' Obtener el texto del diagnóstico con valor por defecto si está vacío.
+                        ' =============================================
+                        ' EXTRAER DIAGNÓSTICO
+                        ' =============================================
                         Dim diagnosticoTexto As String = "Sin diagnóstico"
+
                         If TypeOf consulta Is ConsultaMedica Then
                             Dim consultaMed As ConsultaMedica = DirectCast(consulta, ConsultaMedica)
                             If Not String.IsNullOrEmpty(consultaMed.Diagnostico) Then
                                 diagnosticoTexto = consultaMed.Diagnostico
                             End If
                         ElseIf consulta.GetType().GetProperty("Diagnostico") IsNot Nothing Then
-                            ' Si el objeto no es ConsultaMedica, intentar leer la propiedad Diagnostico por reflexión.
                             Dim diagProp = consulta.GetType().GetProperty("Diagnostico")
                             Dim diagValor = diagProp.GetValue(consulta)
                             If diagValor IsNot Nothing AndAlso Not String.IsNullOrEmpty(diagValor.ToString()) Then
@@ -308,99 +507,80 @@ Public Class InterfazForm
                             End If
                         End If
 
-                        Dim tratamientoTexto As String = "sin tratamiento"
+                        ' =============================================
+                        ' EXTRAER TRATAMIENTO
+                        ' =============================================
+                        Dim tratamientoTexto As String = "Sin tratamiento"
+
                         If TypeOf consulta Is ConsultaMedica Then
                             Dim consultaMed As ConsultaMedica = DirectCast(consulta, ConsultaMedica)
                             If Not String.IsNullOrEmpty(consultaMed.Tratamiento) Then
                                 tratamientoTexto = consultaMed.Tratamiento
                             End If
                         ElseIf consulta.GetType().GetProperty("Tratamiento") IsNot Nothing Then
-                            ' Si el objeto no es ConsultaMedica, intentar leer la propiedad Diagnostico por reflexión.
-                            Dim diagProp = consulta.GetType().GetProperty("Tratamiento")
-                            Dim diagValor = diagProp.GetValue(consulta)
-                            If diagValor IsNot Nothing AndAlso Not String.IsNullOrEmpty(diagValor.ToString()) Then
-                                tratamientoTexto = diagValor.ToString()
+                            Dim tratProp = consulta.GetType().GetProperty("Tratamiento")
+                            Dim tratValor = tratProp.GetValue(consulta)
+                            If tratValor IsNot Nothing AndAlso Not String.IsNullOrEmpty(tratValor.ToString()) Then
+                                tratamientoTexto = tratValor.ToString()
                             End If
                         End If
 
-                        ' Nota: la siguiente sección originalmente construía objetos ConsultaDelDia
-                        ' y los añadía a 'historialFormateado'. Está comentada porque en esta
-                        ' versión se usa un DataSet para llenar el DataGridView (según comentario del autor).
-                        ' Se deja la lógica de construcción explicada aquí por si se desea reactivar:
-                        '
+                        ' =============================================
+                        ' CREAR OBJETO PARA VISUALIZACIÓN
+                        ' =============================================
                         Dim item As New ConsultaDelDia With {
-                             .Hora = fechaTexto,
+                            .Hora = fechaTexto,
                             .Paciente = pacienteSeleccionado.NombreCompleto,
-                             .Cedula = pacienteSeleccionado.Cedula,
+                            .Cedula = pacienteSeleccionado.Cedula,
                             .Edad = $"{pacienteSeleccionado.Edad} años",
                             .Diagnostico = diagnosticoTexto,
                             .Tratamiento = tratamientoTexto
-                         }
+                        }
                         historialFormateado.Add(item)
-                        '
-                        ' Si se re-activa, cada objeto representará una fila que luego se convertirá a DataSet.
 
                     Catch ex As Exception
-                        ' Si hay un error procesando una consulta individual, continuar con la siguiente.
-                        ' Esto evita que una entrada malformada impida mostrar el resto del historial.
+                        ' Si hay error en una consulta, continuar con las demás
                         Continue For
                     End Try
                 Next
             End If
 
-            ' Convertir la lista formateada (aunque pueda estar vacía) a un DataSet y enlazarlo al DataGridView.
-            ' DataSetDesdeConsultasDelDia crea una tabla con columnas: Hora, Paciente, Cedula, Edad, Diagnostico, Tratamiento.
+            ' =============================================
+            ' MOSTRAR DATOS EN DATAGRIDVIEW
+            ' =============================================
+            ' Convertir lista a DataSet y enlazar al control
             Dim dsHistorial As DataSet = DataSetDesdeConsultasDelDia(historialFormateado)
             dgvHistorial.DataSource = dsHistorial.Tables(0)
 
-            ' Actualizar el título del GroupBox con el contador de consultas encontradas.
+            ' Actualizar título con contador de consultas
             If historialFormateado.Count = 0 Then
-                ' Si no hay entradas formateadas, indicar que no hay consultas.
                 GroupBox3.Text = $"📋 Historial Médico - {pacienteSeleccionado.NombreCompleto} (Sin consultas)"
             Else
-                ' Mostrar el número de consultas en el título.
                 GroupBox3.Text = $"📋 Historial Médico - {pacienteSeleccionado.NombreCompleto} ({historialFormateado.Count})"
             End If
 
         Catch ex As Exception
-            ' Mostrar un mensaje de error si la carga del historial falla por completo.
-            MessageBox.Show($"Error al cargar historial: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
-            ' En caso de error al cargar historial, volver a mostrar las consultas del día como fallback.
+            MessageBox.Show($"Error al cargar historial: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            ' En caso de error, volver a mostrar consultas del día
             CargarConsultasDelDia()
         End Try
     End Sub
 
     ''' <summary>
-    ''' Convierte una lista de ConsultaDelDia en un DataSet con una tabla llamada "Consultas".
+    ''' Convierte una lista de ConsultaDelDia en un DataSet para enlazar a DataGridView
+    ''' Esta conversión es necesaria para evitar problemas de binding con valores Nothing
     ''' </summary>
-     ' PSEUDOCÓDIGO (plan detallado antes de la implementación):
-    ' 1. Crear un nuevo DataSet llamado ds y una DataTable llamada "Consultas".
-    ' 2. Definir columnas en la DataTable: Hora, Paciente, Cedula, Edad, Diagnostico, Tratamiento.
-    ' 3. Si la colección de consultas no es Nothing:
-    '    3.1. Iterar cada objeto ConsultaDelDia en la colección.
-    '    3.2. Para cada campo del objeto, proteger contra valores Nothing utilizando un valor por defecto (String.Empty).
-    '    3.3. Añadir una fila a la DataTable con los valores seguros.
-    ' 4. Añadir la DataTable al DataSet.
-    ' 5. Devolver el DataSet resultante.
-    '
-    ' NOTA: Todo el pseudocódigo anterior está representado como comentarios; a continuación se implementa la función.
+    ''' <param name="consultas">Lista de consultas a convertir</param>
+    ''' <returns>DataSet con una tabla "Consultas" que contiene todas las filas</returns>
     Private Function DataSetDesdeConsultasDelDia(consultas As IEnumerable(Of ConsultaDelDia)) As DataSet
-        ' Crear el contenedor principal que representará el conjunto de datos en memoria.
+        ' Crear contenedor de datos
         Dim ds As New DataSet()
-
-        ' Crear una tabla en memoria que contendrá las filas de consultas.
         Dim dt As New DataTable("Consultas")
 
-        ' -------------------------------------------------------------
-        ' Definir las columnas de la tabla "Consultas".
-        ' Cada columna se define con un nombre y un tipo CLR (aquí todos String).
-        ' - "Hora": hora de la consulta (formateada como texto "HH:mm" o cadena vacía).
-        ' - "Paciente": nombre completo del paciente.
-        ' - "Cedula": cédula del paciente.
-        ' - "Edad": edad del paciente (p. ej. "30 años").
-        ' - "Diagnostico": texto del diagnóstico o indicador por defecto.
-        ' - "Tratamiento": texto del tratamiento o cadena vacía si no existe.
-        ' -------------------------------------------------------------
+        ' =============================================
+        ' DEFINIR ESTRUCTURA DE LA TABLA
+        ' =============================================
         dt.Columns.Add("Hora", GetType(String))
         dt.Columns.Add("Paciente", GetType(String))
         dt.Columns.Add("Cedula", GetType(String))
@@ -408,110 +588,139 @@ Public Class InterfazForm
         dt.Columns.Add("Diagnostico", GetType(String))
         dt.Columns.Add("Tratamiento", GetType(String))
 
-        ' -------------------------------------------------------------
-        ' Llenar filas: recorrer la colección de consultas y añadir cada una
-        ' como una fila nueva en la DataTable. Se usan valores seguros para
-        ' evitar excepciones si alguna propiedad es Nothing.
-        ' -------------------------------------------------------------
+        ' =============================================
+        ' LLENAR FILAS CON DATOS
+        ' =============================================
         If consultas IsNot Nothing Then
             For Each c In consultas
-                ' Para cada campo, asignar un valor por defecto si es Nothing.
-                ' Uso de If(valor, valorPorDefecto) para proteger contra Nothing.
-                ' Esto evita NullReferenceException al añadir filas al DataTable.
-                Dim hora As String = If(c.Hora, String.Empty)                ' Hora de la consulta (ej. "09:30")
-                Dim paciente As String = If(c.Paciente, String.Empty)        ' Nombre completo del paciente
-                Dim cedula As String = If(c.Cedula, String.Empty)            ' Cédula del paciente
-                Dim edad As String = If(c.Edad, String.Empty)                ' Edad en texto (ej. "45 años")
-                Dim diagnostico As String = If(c.Diagnostico, String.Empty)  ' Diagnóstico o "Sin diagnóstico"
-                Dim tratamiento As String = If(c.Tratamiento, String.Empty)  ' Tratamiento o cadena vacía
+                ' Usar operador If para valores por defecto (protección contra Nothing)
+                Dim hora As String = If(c.Hora, String.Empty)
+                Dim paciente As String = If(c.Paciente, String.Empty)
+                Dim cedula As String = If(c.Cedula, String.Empty)
+                Dim edad As String = If(c.Edad, String.Empty)
+                Dim diagnostico As String = If(c.Diagnostico, String.Empty)
+                Dim tratamiento As String = If(c.Tratamiento, String.Empty)
 
-                ' Añadir la fila a la tabla con el orden de columnas definido arriba.
+                ' Agregar fila a la tabla
                 dt.Rows.Add(hora, paciente, cedula, edad, diagnostico, tratamiento)
             Next
         End If
 
-        ' Añadir la tabla al DataSet y devolver el DataSet completo.
-        ' El DataSet puede ser asignado como DataSource de un DataGridView.
+        ' Agregar tabla al DataSet y devolver
         ds.Tables.Add(dt)
-
         Return ds
     End Function
+
     ''' <summary>
-    ''' Carga las consultas del día desde la lista en memoria (ahora usando DataSet)
+    ''' Carga y muestra las consultas realizadas el día actual
+    ''' Se ejecuta cuando no hay paciente seleccionado o al iniciar la aplicación
     ''' </summary>
     Private Sub CargarConsultasDelDia()
         Try
-            ' Cambiar el título del GroupBox
+            ' Actualizar título con contador
             GroupBox3.Text = $"📅 Consultas de Hoy ({consultasDelDia.Count})"
 
+            ' Ordenar consultas por hora (más reciente primero)
             Dim listaOrdenada = consultasDelDia.OrderByDescending(Function(c) c.Hora).ToList()
-            Dim ds As DataSet = DataSetDesdeConsultasDelDia(listaOrdenada)
 
+            ' Convertir a DataSet y mostrar
+            Dim ds As DataSet = DataSetDesdeConsultasDelDia(listaOrdenada)
             dgvHistorial.DataSource = ds.Tables(0)
 
         Catch ex As Exception
-            MessageBox.Show($"Error al cargar consultas del día: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al cargar consultas del día: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
+#End Region
+
+#Region "TAB 1: Lista de Pacientes - Modificar y Eliminar"
+
     ''' <summary>
-    ''' Botón Modificar Paciente
+    ''' Evento del botón Modificar Paciente
+    ''' Abre un formulario de edición con los datos del paciente seleccionado
     ''' </summary>
     Private Sub btnModificarPaciente_Click(sender As Object, e As EventArgs) Handles btnModificarPaciente.Click
         Try
+            ' Validar que haya un paciente seleccionado
             If pacienteSeleccionado Is Nothing Then
-                MessageBox.Show("Por favor, seleccione un paciente.", "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("Por favor, seleccione un paciente.",
+                              "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
 
+            ' Abrir formulario de edición
             Dim formEditar As New FormEditarPaciente(pacienteSeleccionado)
+
+            ' Si el usuario confirma los cambios
             If formEditar.ShowDialog() = DialogResult.OK Then
+                ' Recargar lista de pacientes y estadísticas
                 CargarPacientes()
                 CargarEstadisticas()
-                MessageBox.Show("Paciente actualizado exitosamente.", "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                MessageBox.Show("Paciente actualizado exitosamente.",
+                              "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error al modificar paciente: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al modificar paciente: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Botón Eliminar Paciente
+    ''' Evento del botón Eliminar Paciente
+    ''' Elimina el paciente seleccionado previa confirmación del usuario
     ''' </summary>
     Private Sub btnEliminarPaciente_Click(sender As Object, e As EventArgs) Handles btnEliminarPaciente.Click
         Try
+            ' Validar que haya un paciente seleccionado
             If pacienteSeleccionado Is Nothing Then
-                MessageBox.Show("Por favor, seleccione un paciente.", "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("Por favor, seleccione un paciente.",
+                              "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
 
+            ' Confirmar eliminación
             Dim resultado As DialogResult = MessageBox.Show(
                 $"¿Está seguro de eliminar al paciente {pacienteSeleccionado.NombreCompleto}?{vbCrLf}Esta acción no se puede deshacer.",
                 "Confirmar Eliminación",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question)
 
+            ' Si el usuario confirma
             If resultado = DialogResult.Yes Then
+                ' Intentar eliminar desde la capa de negocio
                 Dim respuesta = pacienteNegocio.EliminarPaciente(pacienteSeleccionado.PacienteID)
+
                 If respuesta.Exito Then
-                    MessageBox.Show(respuesta.Mensaje, "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    ' Eliminación exitosa
+                    MessageBox.Show(respuesta.Mensaje, "Éxito",
+                                  MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                    ' Limpiar selección y actualizar vistas
                     pacienteSeleccionado = Nothing
                     CargarPacientes()
                     CargarEstadisticas()
                     LimpiarDetallesPaciente()
                 Else
-                    MessageBox.Show(respuesta.Mensaje, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                    ' Error en la eliminación
+                    MessageBox.Show(respuesta.Mensaje, "Error",
+                                  MessageBoxButtons.OK, MessageBoxIcon.Error)
                 End If
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error al eliminar paciente: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al eliminar paciente: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Limpia los detalles del paciente
+    ''' Limpia los campos de detalles del paciente y vuelve a mostrar consultas del día
     ''' </summary>
     Private Sub LimpiarDetallesPaciente()
+        ' Restablecer etiquetas a valores por defecto
         lblNombrePaciente.Text = "Seleccione un paciente"
         lblEdadPaciente.Text = "0 años"
         lblCedulaPaciente.Text = "Cédula: "
@@ -522,19 +731,33 @@ Public Class InterfazForm
         lblTipoSangrePaciente.Text = "Tipo de Sangre: "
         lblAlergiasPaciente.Text = "Alergias: "
 
+        ' =============================================
+        ' NUEVO: LIMPIAR IMC
+        ' =============================================
+        lblIMCPaciente.Text = "IMC: No disponible"
+        lblIMCPaciente.ForeColor = Color.Gray
+        lblIMCPaciente.Visible = False
+
+        ' Volver a mostrar consultas del día
+        CargarConsultasDelDia()
+
         ' Volver a mostrar consultas del día
         CargarConsultasDelDia()
     End Sub
 
-    ' =============================================
-    ' TAB 2: REGISTRAR PACIENTE
-    ' =============================================
+#End Region
+
+#Region "TAB 2: Registrar Paciente"
 
     ''' <summary>
-    ''' Botón Registrar Paciente
+    ''' Evento del botón Registrar Paciente
+    ''' Valida los datos ingresados y registra un nuevo paciente en el sistema
     ''' </summary>
     Private Sub btnRegistrarPaciente_Click(sender As Object, e As EventArgs) Handles btnRegistrarPaciente.Click
         Try
+            ' =============================================
+            ' CREAR OBJETO PACIENTE CON DATOS DEL FORMULARIO
+            ' =============================================
             Dim paciente As New Paciente With {
                 .Cedula = txtCedula.Text.Trim(),
                 .Nombres = txtNombres.Text.Trim(),
@@ -548,25 +771,43 @@ Public Class InterfazForm
                 .Alergias = txtAlergias.Text.Trim()
             }
 
+            ' =============================================
+            ' ENVIAR A CAPA DE NEGOCIO PARA VALIDACIÓN Y REGISTRO
+            ' =============================================
             Dim resultado = pacienteNegocio.RegistrarPaciente(paciente)
+
             If resultado.Exito Then
-                MessageBox.Show(resultado.Mensaje, "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ' Registro exitoso
+                MessageBox.Show(resultado.Mensaje, "Éxito",
+                              MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                ' Limpiar formulario
                 LimpiarFormularioRegistro()
+
+                ' Actualizar lista y estadísticas
                 CargarPacientes()
                 CargarEstadisticas()
+
+                ' Cambiar a la pestaña de lista para ver el paciente registrado
                 TabControl1.SelectedIndex = 0
             Else
-                MessageBox.Show(resultado.Mensaje, "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                ' Error de validación o registro
+                MessageBox.Show(resultado.Mensaje, "Advertencia",
+                              MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error al registrar paciente: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al registrar paciente: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Limpia el formulario de registro
+    ''' Limpia todos los campos del formulario de registro de pacientes
+    ''' Restablece controles a sus valores por defecto
     ''' </summary>
     Private Sub LimpiarFormularioRegistro()
+        ' Limpiar campos de texto
         txtCedula.Clear()
         txtNombres.Clear()
         txtApellidos.Clear()
@@ -574,57 +815,86 @@ Public Class InterfazForm
         txtEmail.Clear()
         txtDireccion.Clear()
         txtAlergias.Clear()
+
+        ' Resetear ComboBox
         cboGenero.SelectedIndex = -1
         cboTipoSangre.SelectedIndex = -1
+
+        ' Restablecer fecha a hoy
         dtpFechaNacimiento.Value = DateTime.Today
     End Sub
 
-    ' =============================================
-    ' TAB 3: NUEVA CONSULTA
-    ' =============================================
+#End Region
+
+#Region "TAB 3: Nueva Consulta - Búsqueda de Paciente"
 
     ''' <summary>
-    ''' Botón Buscar Paciente para Consulta
+    ''' Evento del botón Buscar Paciente en la pestaña de nueva consulta
+    ''' Busca un paciente por cédula para registrar una consulta médica
     ''' </summary>
     Private Sub btnBuscarPacienteConsulta_Click(sender As Object, e As EventArgs) Handles btnBuscarPacienteConsulta.Click
         Try
+            ' Obtener cédula ingresada
             Dim cedula As String = txtCedulaNuevaConsulta.Text.Trim()
+
+            ' Validar que se haya ingresado una cédula
             If String.IsNullOrWhiteSpace(cedula) Then
-                MessageBox.Show("Por favor, ingrese una cédula.", "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("Por favor, ingrese una cédula.",
+                              "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
 
+            ' Buscar paciente en la base de datos
             pacienteConsulta = pacienteNegocio.BuscarPorCedula(cedula)
+
             If pacienteConsulta IsNot Nothing Then
+                ' Paciente encontrado - mostrar información
                 lblNombrePacienteConsulta.Text = $"✓ Paciente: {pacienteConsulta.NombreCompleto} ({pacienteConsulta.Edad} años)"
                 lblNombrePacienteConsulta.Visible = True
-                MessageBox.Show("Paciente encontrado.", "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                MessageBox.Show("Paciente encontrado.", "Éxito",
+                              MessageBoxButtons.OK, MessageBoxIcon.Information)
             Else
+                ' Paciente no encontrado
                 lblNombrePacienteConsulta.Visible = False
-                MessageBox.Show("No se encontró ningún paciente con esa cédula.", "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("No se encontró ningún paciente con esa cédula.",
+                              "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error al buscar paciente: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al buscar paciente: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
+#End Region
+
+#Region "TAB 3: Nueva Consulta - Registro"
+
     ''' <summary>
-    ''' Evento CheckedChanged del CheckBox Próxima Cita
+    ''' Evento del CheckBox Próxima Cita
+    ''' Habilita o deshabilita el DateTimePicker de próxima cita según el estado del checkbox
     ''' </summary>
     Private Sub chkProximaCita_CheckedChanged(sender As Object, e As EventArgs)
+        ' Habilitar DateTimePicker solo si el checkbox está marcado
         dtpProximaCita.Enabled = chkProximaCita.Checked
     End Sub
 
     ''' <summary>
-    ''' Botón Registrar Consulta
+    ''' Evento del botón Registrar Consulta
+    ''' Valida los datos y registra una nueva consulta médica en el sistema
     ''' </summary>
     Private Sub btnRegistrarConsulta_Click(sender As Object, e As EventArgs) Handles btnRegistrarConsulta.Click
         Try
+            ' Validar que se haya buscado y seleccionado un paciente
             If pacienteConsulta Is Nothing Then
-                MessageBox.Show("Primero debe buscar y seleccionar un paciente.", "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                MessageBox.Show("Primero debe buscar y seleccionar un paciente.",
+                              "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
 
+            ' =============================================
+            ' CREAR OBJETO CONSULTA CON DATOS DEL FORMULARIO
+            ' =============================================
             Dim consulta As New ConsultaMedica With {
                 .PacienteID = pacienteConsulta.PacienteID,
                 .FechaConsulta = dtpFechaConsulta.Value,
@@ -637,100 +907,155 @@ Public Class InterfazForm
                 .Temperatura = txtTemperatura.Text.Trim()
             }
 
-            ' Convertir valores numéricos
+            ' =============================================
+            ' CONVERTIR Y ASIGNAR VALORES NUMÉRICOS
+            ' =============================================
+            ' Peso (validar que sea un número decimal válido)
             Dim peso As Decimal
             If Decimal.TryParse(txtPeso.Text, peso) Then
                 consulta.Peso = peso
             End If
 
+            ' Altura (validar que sea un número decimal válido)
             Dim altura As Decimal
             If Decimal.TryParse(txtAltura.Text, altura) Then
                 consulta.Altura = altura
             End If
 
-            ' Próxima cita
+            ' =============================================
+            ' ASIGNAR PRÓXIMA CITA (SI ESTÁ MARCADA)
+            ' =============================================
             If chkProximaCita.Checked Then
                 consulta.ProximaCita = dtpProximaCita.Value
             End If
 
+            ' =============================================
+            ' REGISTRAR CONSULTA EN BASE DE DATOS
+            ' =============================================
             Dim resultado = consultaNegocio.RegistrarConsulta(consulta)
+
             If resultado.Exito Then
-                ' Agregar a la lista en memoria solo si es del día de hoy
+                ' =============================================
+                ' AGREGAR A LISTA DE CONSULTAS DEL DÍA (SI ES HOY)
+                ' =============================================
                 If consulta.FechaConsulta.Date = DateTime.Today Then
                     AgregarConsultaDelDia(pacienteConsulta, consulta)
                 End If
 
-                MessageBox.Show(resultado.Mensaje, "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ' Mostrar mensaje de éxito
+                MessageBox.Show(resultado.Mensaje, "Éxito",
+                              MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                ' Limpiar formulario
                 LimpiarFormularioConsulta()
 
                 ' Cambiar a la pestaña de lista para ver la consulta registrada
                 TabControl1.SelectedIndex = 0
             Else
-                MessageBox.Show(resultado.Mensaje, "Advertencia", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                ' Error de validación o registro
+                MessageBox.Show(resultado.Mensaje, "Advertencia",
+                              MessageBoxButtons.OK, MessageBoxIcon.Warning)
             End If
+
         Catch ex As Exception
-            MessageBox.Show($"Error al registrar consulta: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            MessageBox.Show($"Error al registrar consulta: {ex.Message}",
+                          "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
 
     ''' <summary>
-    ''' Agrega una consulta a la lista del día
+    ''' Agrega una consulta a la lista en memoria de consultas del día
+    ''' Solo se agregan consultas con fecha del día actual
     ''' </summary>
+    ''' <param name="paciente">Paciente de la consulta</param>
+    ''' <param name="consulta">Datos de la consulta registrada</param>
     Private Sub AgregarConsultaDelDia(paciente As Paciente, consulta As ConsultaMedica)
+        ' Crear objeto ConsultaDelDia para visualización
         Dim nuevaConsulta As New ConsultaDelDia With {
             .Hora = consulta.FechaConsulta.ToString("HH:mm"),
             .Paciente = paciente.NombreCompleto,
             .Cedula = paciente.Cedula,
             .Edad = $"{paciente.Edad} años",
-            .Diagnostico = If(String.IsNullOrEmpty(consulta.Diagnostico), "Sin diagnóstico", consulta.Diagnostico)
+            .Diagnostico = If(String.IsNullOrEmpty(consulta.Diagnostico), "Sin diagnóstico", consulta.Diagnostico),
+            .Tratamiento = If(String.IsNullOrEmpty(consulta.Tratamiento), "Sin tratamiento", consulta.Tratamiento)
         }
 
+        ' Agregar a la lista en memoria
         consultasDelDia.Add(nuevaConsulta)
+
+        ' Actualizar vista de consultas del día
         CargarConsultasDelDia()
     End Sub
 
     ''' <summary>
-    ''' Limpia el formulario de consulta
+    ''' Limpia todos los campos del formulario de nueva consulta
+    ''' Restablece controles a sus valores por defecto
     ''' </summary>
     Private Sub LimpiarFormularioConsulta()
+        ' Limpiar búsqueda de paciente
         txtCedulaNuevaConsulta.Clear()
         lblNombrePacienteConsulta.Visible = False
         lblNombrePacienteConsulta.Text = ""
         pacienteConsulta = Nothing
 
+        ' Restablecer fecha/hora actual
         dtpFechaConsulta.Value = DateTime.Now
+
+        ' Limpiar campos de texto de la consulta
         txtDiagnostico.Clear()
         txtSintomas.Clear()
         txtTratamiento.Clear()
         txtMedicamentos.Clear()
         txtObservaciones.Clear()
+
+        ' Limpiar signos vitales
         txtPresionArterial.Clear()
         txtTemperatura.Clear()
         txtPeso.Clear()
         txtAltura.Clear()
+
+        ' Resetear próxima cita
         chkProximaCita.Checked = False
         dtpProximaCita.Value = DateTime.Today
     End Sub
 
-    ' =============================================
-    ' ESTADÍSTICAS
-    ' =============================================
+#End Region
+
+#Region "Estadísticas"
 
     ''' <summary>
-    ''' Carga las estadísticas del sistema
+    ''' Carga las estadísticas generales del sistema
+    ''' Muestra contadores de: Total de pacientes, Hombres y Mujeres
     ''' </summary>
     Private Sub CargarEstadisticas()
         Try
+            ' Obtener estadísticas desde la capa de negocio
             Dim stats = estadisticasNegocio.ObtenerEstadisticas()
+
+            ' Actualizar etiquetas con los valores obtenidos
             lblTotalPacientes.Text = stats.TotalPacientes.ToString()
             lblTotalHombres.Text = stats.TotalHombres.ToString()
             lblTotalMujeres.Text = stats.TotalMujeres.ToString()
+
         Catch ex As Exception
+            ' En caso de error, mostrar valores en 0
             lblTotalPacientes.Text = "0"
             lblTotalHombres.Text = "0"
             lblTotalMujeres.Text = "0"
         End Try
     End Sub
 
+    Private Function GetDebuggerDisplay() As String
+        Return ToString()
+    End Function
+
+
+
+
+
+
+
+
+#End Region
 
 End Class

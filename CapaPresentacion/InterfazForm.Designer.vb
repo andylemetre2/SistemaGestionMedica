@@ -113,6 +113,7 @@ Partial Class InterfazForm
         Me.Panel3 = New System.Windows.Forms.Panel()
         Me.lblTotalMujeres = New System.Windows.Forms.Label()
         Me.Label3 = New System.Windows.Forms.Label()
+        Me.lblIMCPaciente = New System.Windows.Forms.Label()
         Me.TabControl1.SuspendLayout()
         Me.TabPage1.SuspendLayout()
         CType(Me.SplitContainer1, System.ComponentModel.ISupportInitialize).BeginInit()
@@ -268,6 +269,7 @@ Partial Class InterfazForm
         '
         'GroupBox2
         '
+        Me.GroupBox2.Controls.Add(Me.lblIMCPaciente)
         Me.GroupBox2.Controls.Add(Me.lblAlergiasPaciente)
         Me.GroupBox2.Controls.Add(Me.lblTipoSangrePaciente)
         Me.GroupBox2.Controls.Add(Me.lblDireccionPaciente)
@@ -283,7 +285,7 @@ Partial Class InterfazForm
         Me.GroupBox2.Location = New System.Drawing.Point(0, 0)
         Me.GroupBox2.Name = "GroupBox2"
         Me.GroupBox2.Padding = New System.Windows.Forms.Padding(15)
-        Me.GroupBox2.Size = New System.Drawing.Size(680, 281)
+        Me.GroupBox2.Size = New System.Drawing.Size(680, 295)
         Me.GroupBox2.TabIndex = 0
         Me.GroupBox2.TabStop = False
         Me.GroupBox2.Text = "Detalles del Paciente"
@@ -405,10 +407,10 @@ Partial Class InterfazForm
         '
         Me.dgvHistorial.BackgroundColor = System.Drawing.Color.White
         Me.dgvHistorial.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize
-        Me.dgvHistorial.Location = New System.Drawing.Point(0, 287)
+        Me.dgvHistorial.Location = New System.Drawing.Point(0, 301)
         Me.dgvHistorial.Name = "dgvHistorial"
         Me.dgvHistorial.RowHeadersWidth = 51
-        Me.dgvHistorial.Size = New System.Drawing.Size(680, 340)
+        Me.dgvHistorial.Size = New System.Drawing.Size(680, 326)
         Me.dgvHistorial.TabIndex = 0
         '
         'TabPage2
@@ -1166,6 +1168,15 @@ Partial Class InterfazForm
         Me.Label3.Text = "Mujeres"
         Me.Label3.TextAlign = System.Drawing.ContentAlignment.MiddleCenter
         '
+        'lblIMCPaciente
+        '
+        Me.lblIMCPaciente.AutoSize = True
+        Me.lblIMCPaciente.Location = New System.Drawing.Point(12, 276)
+        Me.lblIMCPaciente.Name = "lblIMCPaciente"
+        Me.lblIMCPaciente.Size = New System.Drawing.Size(133, 19)
+        Me.lblIMCPaciente.TabIndex = 10
+        Me.lblIMCPaciente.Text = "IMC: Nodisponible"
+        '
         'InterfazForm
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(7.0!, 15.0!)
@@ -1302,4 +1313,5 @@ Partial Class InterfazForm
     Friend WithEvents cboGeneroNuevaConsulta As ComboBox
     Friend WithEvents Panel7 As Panel
     Friend WithEvents Label8 As Label
+    Friend WithEvents lblIMCPaciente As Label
 End Class

@@ -278,6 +278,61 @@ Namespace Negocio
 
             Return (True, String.Empty)
         End Function
+
+        ''' <summary>
+        ''' Obtiene el IMC más reciente de un paciente
+        ''' </summary>
+        ''' <param name="pacienteID">ID del paciente</param>
+        ''' <returns>Tupla con IMC, clasificación y fecha de última medición</returns>
+        Public Function ObtenerIMCReciente(pacienteID As Integer) As (IMC As Decimal, Clasificacion As String, FechaConsulta As DateTime, TieneIMC As Boolean)
+            Try
+                If pacienteID <= 0 Then
+                    Return (0, "Sin datos", Nothing, False)
+                End If
+
+                ' Obtener el historial de consultas del paciente
+                Dim consultas = _consultaDatos.ObtenerHistorialPaciente(pacienteID)
+
+                ' Buscar la consulta más reciente con peso y altura registrados
+                Dim consultaConIMC = consultas _
+            .Where(Function(c) c.Peso > 0 AndAlso c.Altura > 0) _
+            .OrderByDescending(Function(c) c.FechaConsulta) _
+            .FirstOrDefault()
+
+                If consultaConIMC IsNot Nothing Then
+                    Dim imc As Decimal = consultaConIMC.IMC
+                    Dim clasificacion As String = ClasificarIMC(imc)
+                    Return (imc, clasificacion, consultaConIMC.FechaConsulta, True)
+                Else
+                    Return (0, "Sin mediciones", Nothing, False)
+                End If
+
+            Catch ex As Exception
+                Throw New Exception($"Error al obtener IMC: {ex.Message}", ex)
+            End Try
+        End Function
+
+        ''' <summary>
+        ''' Clasifica el IMC según estándares de la OMS
+        ''' </summary>
+        ''' <param name="imc">Valor del IMC a clasificar</param>
+        ''' <returns>Clasificación textual del IMC</returns>
+        Private Function ClasificarIMC(imc As Decimal) As String
+            If imc < 18.5 Then
+                Return "Bajo peso 💀"
+            ElseIf imc >= 18.5 AndAlso imc < 25 Then
+                Return "Peso normal 👍"
+            ElseIf imc >= 25 AndAlso imc < 30 Then
+                Return "Sobrepeso 🤦‍"
+            ElseIf imc >= 30 AndAlso imc < 35 Then
+                Return "Obesidad I  🐷"
+            ElseIf imc >= 35 AndAlso imc < 40 Then
+                Return "Obesidad II  🐷"
+            Else
+                Return "Obesidad III  🐷"
+            End If
+        End Function
+
     End Class
 
     ''' <summary>
